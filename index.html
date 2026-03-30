@@ -342,7 +342,7 @@
             }
         }
 
-        // 创建爆炸效果
+        // 创建爆炸效果（优化粒子数量）
         let explosions = [];
         function createExplosion(x, y) {
             explosions.push({
@@ -354,8 +354,8 @@
                 particles: []
             });
 
-            // 创建粒子效果
-            for (let i = 0; i < 10; i++) {
+            // 减少粒子数量：从10个减少到5个
+            for (let i = 0; i < 5; i++) {
                 explosions[explosions.length - 1].particles.push({
                     x: x,
                     y: y,
@@ -449,47 +449,34 @@
             };
         }
 
-        // 绘制技能消息
+        // 绘制技能消息（简化版，提升性能）
         function drawSkillMessage() {
             if (skillMessage && skillMessage.timer > 0) {
                 ctx.save();
 
                 if (skillMessage.isSpecial) {
-                    // "花来"特殊效果
-                    const scale = 1 + (120 - skillMessage.timer) / 60; // 放大效果
-                    const shakeX = (Math.random() - 0.5) * 10; // 震动效果
-                    const shakeY = (Math.random() - 0.5) * 10;
+                    // "花来"简化效果
+                    const progress = (120 - skillMessage.timer) / 120;
+                    const scale = 1 + progress * 0.5; // 最大1.5倍
 
-                    ctx.translate(skillMessage.x + shakeX, skillMessage.y + shakeY);
+                    ctx.translate(skillMessage.x, skillMessage.y);
                     ctx.scale(scale, scale);
 
-                    // 多层发光效果
-                    for (let i = 3; i >= 0; i--) {
-                        ctx.font = `bold ${48 + i * 8}px Arial`;
-                        ctx.fillStyle = `rgba(255, ${200 + i * 10}, 0, ${0.2 + skillMessage.timer / 480})`;
+                    // 简化：只画2层发光
+                    for (let i = 1; i >= 0; i--) {
+                        ctx.font = `bold ${52 + i * 6}px Arial`;
+                        ctx.fillStyle = `rgba(255, 215 + i * 20, 0, ${0.3 + skillMessage.timer / 400})`;
                         ctx.textAlign = 'center';
                         ctx.fillText(skillMessage.text, 0, 0);
                     }
 
                     // 主文字
-                    ctx.font = 'bold 64px Arial';
+                    ctx.font = 'bold 56px Arial';
                     ctx.fillStyle = `rgb(255, 215, 0)`;
                     ctx.strokeStyle = 'rgb(139, 69, 0)';
-                    ctx.lineWidth = 4;
+                    ctx.lineWidth = 3;
                     ctx.strokeText(skillMessage.text, 0, 0);
                     ctx.fillText(skillMessage.text, 0, 0);
-
-                    // 闪电特效
-                    for (let i = 0; i < 5; i++) {
-                        const angle = (Date.now() / 100 + i * 72) * Math.PI / 180;
-                        const dist = 100 + Math.sin(Date.now() / 50 + i) * 20;
-                        ctx.strokeStyle = `rgba(255, 255, 0, ${skillMessage.timer / 120})`;
-                        ctx.lineWidth = 2;
-                        ctx.beginPath();
-                        ctx.moveTo(Math.cos(angle) * 50, Math.sin(angle) * 50);
-                        ctx.lineTo(Math.cos(angle) * dist, Math.sin(angle) * dist);
-                        ctx.stroke();
-                    }
                 } else {
                     // 普通消息效果
                     ctx.font = 'bold 32px Arial';
@@ -642,18 +629,17 @@
             if (isOverloadMode) {
                 const collision = dino.x < obstacle.x + obstacle.width &&
                                  dino.x + dino.width > obstacle.x &&
-                                 dino.y < obstacle.y + obstacle.y + obstacle.height &&
+                                 dino.y < obstacle.y + obstacle.height &&
                                  dino.y + dino.height > obstacle.y;
 
                 if (collision) {
-                    // 创建"心梗"消息（每个障碍物只创建一次）
-                    if (!obstacle.hasHeartAttack) {
+                    // 创建"心梗"消息（每个障碍物只创建一次，限制数量）
+                    if (!obstacle.hasHeartAttack && overloadMessages.length < 10) {
                         createHeartAttackMessage(obstacle.x + obstacle.width / 2, obstacle.y);
                         obstacle.hasHeartAttack = true; // 标记已触发
 
-                        // 加分
+                        // 加分（批量更新，减少DOM操作）
                         score += 20; // 超载模式下碰撞得分更高
-                        document.getElementById('score').textContent = `得分: ${score}`;
 
                         // 检查是否获得新技能
                         checkSkillUnlock();
@@ -665,7 +651,7 @@
 
             return dino.x < obstacle.x + obstacle.width &&
                    dino.x + dino.width > obstacle.x &&
-                   dino.y < obstacle.y + obstacle.y + obstacle.height &&
+                   dino.y < obstacle.y + obstacle.height &&
                    dino.y + dino.height > obstacle.y;
         }
 
@@ -776,44 +762,29 @@
 
         // 绘制恐龙（支持无敌闪烁效果和滑铲跳特效）
         function drawDino() {
-            // 超载模式下的金色特效（优先显示，不闪烁）
+            // 超载模式下的金色特效（简化版，提升性能）
             if (isOverloadMode) {
                 ctx.save();
 
-                // 冲刺风线条特效
-                const time = Date.now() / 50;
-                for (let i = 0; i < 5; i++) {
-                    const lineX = dino.x - 20 - (time % 20) - i * 15;
-                    const lineY = dino.y + dino.height / 2 + (i - 2) * 15;
-                    const alpha = (0.6 - i * 0.1) * (overloadTimer / 300);
-                    ctx.strokeStyle = `rgba(255, 215, 0, ${alpha})`;
-                    ctx.lineWidth = 3;
-                    ctx.beginPath();
-                    ctx.moveTo(lineX, lineY);
-                    ctx.lineTo(lineX + 30, lineY);
-                    ctx.stroke();
-                }
+                // 简化：只保留1层金色光环
+                const time = Date.now() / 100;
+                const radius = 45 + Math.sin(time) * 5;
+                const alpha = 0.7 * (overloadTimer / 300);
+                ctx.strokeStyle = `rgba(255, 215, 0, ${alpha})`;
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(dino.x + dino.width / 2, dino.y + dino.height / 2, radius, 0, Math.PI * 2);
+                ctx.stroke();
 
-                // 多层金色光环
-                for (let i = 0; i < 3; i++) {
-                    const radius = 40 + i * 15 + Math.sin(time / 2 + i) * 5;
-                    const alpha = (0.6 - i * 0.15) * (overloadTimer / 300);
-                    ctx.strokeStyle = `rgba(255, 215, 0, ${alpha})`;
-                    ctx.lineWidth = 4 - i;
-                    ctx.beginPath();
-                    ctx.arc(dino.x + dino.width / 2, dino.y + dino.height / 2, radius, 0, Math.PI * 2);
-                    ctx.stroke();
-                }
-
-                // 金色粒子效果
-                for (let i = 0; i < 8; i++) {
-                    const angle = time / 2 + i * Math.PI / 4;
-                    const distance = 60 + Math.sin(time + i) * 10;
+                // 简化：只保留4个金色粒子（从8个减少）
+                for (let i = 0; i < 4; i++) {
+                    const angle = time + i * Math.PI / 2;
+                    const distance = 55 + Math.sin(time * 2 + i) * 8;
                     const px = dino.x + dino.width / 2 + Math.cos(angle) * distance;
                     const py = dino.y + dino.height / 2 + Math.sin(angle) * distance;
-                    ctx.fillStyle = `rgba(255, 223, 0, ${0.8 * (overloadTimer / 300)})`;
+                    ctx.fillStyle = `rgba(255, 223, 0, ${0.9 * (overloadTimer / 300)})`;
                     ctx.beginPath();
-                    ctx.arc(px, py, 4, 0, Math.PI * 2);
+                    ctx.arc(px, py, 3, 0, Math.PI * 2);
                     ctx.fill();
                 }
 
@@ -870,6 +841,11 @@
             // 更新超载模式消息
             updateOverloadMessages();
 
+            // 批量更新DOM（减少操作频率）
+            if (overloadTimer % 10 === 0 || !isOverloadMode) {
+                document.getElementById('score').textContent = `得分: ${score}`;
+            }
+
             // 更新小恐龙
             dino.velocityY += dino.gravity;
             dino.y += dino.velocityY;
@@ -902,19 +878,19 @@
                 endSlide();
             }
 
-            // 更新炮弹
+            // 更新炮弹（简化拖尾效果）
             for (let i = cannonBalls.length - 1; i >= 0; i--) {
                 const ball = cannonBalls[i];
                 ball.x += ball.speed;
 
-                // 添加拖尾效果
+                // 简化拖尾：只保留最近的5个点（从10个减少）
                 ball.trail.push({ x: ball.x, y: ball.y, alpha: 1 });
-                if (ball.trail.length > 10) {
+                if (ball.trail.length > 5) {
                     ball.trail.shift();
                 }
 
                 // 更新拖尾透明度
-                ball.trail.forEach(t => t.alpha -= 0.1);
+                ball.trail.forEach(t => t.alpha -= 0.15);
 
                 // 移除屏幕外的炮弹
                 if (ball.x > canvas.width + ball.radius) {
@@ -976,7 +952,6 @@
                 if (obstacles[i].x + obstacles[i].width < 0) {
                     obstacles.splice(i, 1);
                     score += 10;
-                    document.getElementById('score').textContent = `得分: ${score}`;
 
                     // 检查是否获得新技能
                     checkSkillUnlock();
