@@ -32,6 +32,15 @@
             box-shadow: 0 10px 30px rgba(0,0,0,0.3);
         }
 
+        #lives {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            font-size: 28px;
+            color: #e74c3c;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
         #score {
             font-size: 24px;
             color: #333;
@@ -86,8 +95,9 @@
 <body>
     <div id="gameContainer">
         <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div id="lives">❤️❤️❤️</div>
         <div id="score">得分: 0</div>
-        <div id="instructions">↑ 向上方向键跳跃 | ↓ 向下方向键滑铲 | R 重新开始</div>
+        <div id="instructions">↑ 向上方向键跳跃（可无限连跳）| ↓ 向下方向键滑铲 | R 重新开始</div>
         <div id="gameOver">
             <h2>游戏结束!</h2>
             <p id="finalScore">最终得分: 0</p>
@@ -110,6 +120,12 @@
         let gameRunning = true;
         let score = 0;
         let highScore = 0;
+        let lives = 3; // 三条命
+        let maxLives = 3; // 最大生命值
+        let invincible = false; // 无敌状态
+        let invincibleTimer = 0; // 无敌倒计时
+        let collisionMessage = null; // 碰撞消息
+        let collisionMessageTimer = 0; // 消息显示倒计时
 
         // 小恐龙
         const dino = {
@@ -122,8 +138,9 @@
             velocityY: 0,
             jumping: false,
             sliding: false,
-            gravity: 0.8,
+            gravity: 0.5,
             jumpForce: -15,
+            minY: 180, // 最大跳跃高度限制（不能超过这个y坐标）
             isSlidingKeyPressed: false
         };
 
@@ -136,10 +153,16 @@
         let obstacles = [];
         let obstacleTimer = 0;
         let obstacleInterval = 100;
+        let baseSpeed = 3; // 基础速度，从3开始比较慢
 
-        // 跳跃函数
+        // 爱心道具数组
+        let hearts = [];
+        let heartTimer = 0;
+        let heartInterval = 300; // 爱心生成间隔（约5秒）
+
+        // 跳跃函数（无次数限制）
         function jump() {
-            if (!dino.jumping && !dino.sliding && gameRunning) {
+            if (!dino.sliding && gameRunning) {
                 dino.velocityY = dino.jumpForce;
                 dino.jumping = true;
             }
@@ -181,7 +204,7 @@
                     y: ground.y - 50,
                     width: 40,
                     height: 50,
-                    speed: 5 + Math.random() * 2,
+                    speed: baseSpeed + Math.random() * 1, // 使用基础速度，随机变化更小
                     type: 'ground'
                 };
                 obstacles.push(obstacle);
@@ -192,10 +215,62 @@
                     y: ground.y - 130, // 空中位置，需要滑铲躲避
                     width: 40,
                     height: 50,
-                    speed: 5 + Math.random() * 2,
+                    speed: baseSpeed + Math.random() * 1, // 使用基础速度，随机变化更小
                     type: 'air'
                 };
                 obstacles.push(obstacle);
+            }
+        }
+
+        // 生成爱心道具
+        function spawnHeart() {
+            const heart = {
+                x: canvas.width,
+                y: ground.y - 35, // 地面上方
+                width: 30,
+                height: 30,
+                speed: baseSpeed
+            };
+            hearts.push(heart);
+        }
+
+        // 更新生命值显示
+        function updateLivesDisplay() {
+            let livesStr = '';
+            for (let i = 0; i < lives; i++) {
+                livesStr += '❤️';
+            }
+            document.getElementById('lives').textContent = livesStr;
+        }
+
+        // 处理碰撞
+        function handleCollision(obstacle) {
+            if (invincible) return; // 无敌状态不受伤
+
+            lives--;
+            updateLivesDisplay();
+
+            // 显示碰撞消息
+            collisionMessage = {
+                x: obstacle.x,
+                y: obstacle.y - 40,
+                text: '学生混子',
+                timer: 60 // 显示60帧（约1秒）
+            };
+
+            // 设置短暂无敌状态
+            invincible = true;
+            invincibleTimer = 90; // 90帧无敌（约1.5秒）
+
+            // 移除该障碍物
+            const index = obstacles.indexOf(obstacle);
+            if (index > -1) {
+                obstacles.splice(index, 1);
+            }
+
+            // 检查游戏结束
+            if (lives <= 0) {
+                gameOver();
             }
         }
 
@@ -231,9 +306,16 @@
             dino.sliding = false;
             dino.isSlidingKeyPressed = false;
             obstacles = [];
+            hearts = [];
             score = 0;
+            lives = 3; // 重置生命值
             obstacleTimer = 0;
+            heartTimer = 0;
+            baseSpeed = 3; // 重置基础速度
+            invincible = false;
+            collisionMessage = null;
             gameRunning = true;
+            updateLivesDisplay();
             document.getElementById('gameOver').style.display = 'none';
             document.getElementById('score').textContent = `得分: ${score}`;
             gameLoop();
@@ -249,16 +331,76 @@
             ctx.fillRect(0, ground.y - 10, canvas.width, 10);
         }
 
+        // 绘制爱心道具
+        function drawHeart(heart) {
+            ctx.fillStyle = '#ff1744';
+            ctx.font = '30px Arial';
+            ctx.fillText('❤️', heart.x, heart.y + 25);
+        }
+
+        // 绘制对话框
+        function drawDialog(x, y, text) {
+            // 对话框背景
+            const padding = 10;
+            ctx.font = '16px Arial';
+            const textWidth = ctx.measureText(text).width;
+
+            ctx.fillStyle = 'white';
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2;
+
+            // 绘制圆角矩形
+            const dialogX = x - textWidth / 2 - padding;
+            const dialogY = y - 30;
+            const dialogWidth = textWidth + padding * 2;
+            const dialogHeight = 30;
+
+            ctx.beginPath();
+            ctx.roundRect(dialogX, dialogY, dialogWidth, dialogHeight, 8);
+            ctx.fill();
+            ctx.stroke();
+
+            // 绘制小三角
+            ctx.beginPath();
+            ctx.moveTo(x, dialogY + dialogHeight);
+            ctx.lineTo(x - 8, dialogY + dialogHeight + 8);
+            ctx.lineTo(x + 8, dialogY + dialogHeight);
+            ctx.fill();
+            ctx.stroke();
+
+            // 绘制文字
+            ctx.fillStyle = '#333';
+            ctx.textAlign = 'center';
+            ctx.fillText(text, x, dialogY + 20);
+            ctx.textAlign = 'left';
+        }
+
+        // 绘制恐龙（支持无敌闪烁效果）
+        function drawDino() {
+            if (invincible && Math.floor(invincibleTimer / 5) % 2 === 0) {
+                // 无敌状态闪烁效果，不绘制
+                return;
+            }
+            ctx.drawImage(dinoImg, dino.x, dino.y, dino.width, dino.height);
+        }
+
         // 更新游戏
         function update() {
             // 更新小恐龙
             dino.velocityY += dino.gravity;
             dino.y += dino.velocityY;
 
+            // 地面碰撞
             if (dino.y >= ground.y - dino.height) {
                 dino.y = ground.y - dino.height;
                 dino.velocityY = 0;
                 dino.jumping = false;
+            }
+
+            // 天花板碰撞（最高高度限制）
+            if (dino.y <= dino.minY) {
+                dino.y = dino.minY;
+                dino.velocityY = 0; // 停止上升
             }
 
             // 处理滑铲状态 - 根据按键状态自动调整高度
@@ -267,12 +409,37 @@
                 endSlide();
             }
 
+            // 处理无敌状态
+            if (invincible) {
+                invincibleTimer--;
+                if (invincibleTimer <= 0) {
+                    invincible = false;
+                }
+            }
+
+            // 更新碰撞消息
+            if (collisionMessage) {
+                collisionMessage.timer--;
+                collisionMessage.x -= baseSpeed; // 消息随障碍物移动
+                if (collisionMessage.timer <= 0) {
+                    collisionMessage = null;
+                }
+            }
+
             // 更新障碍物
             obstacleTimer++;
             if (obstacleTimer >= obstacleInterval) {
                 spawnObstacle();
                 obstacleTimer = 0;
                 obstacleInterval = 60 + Math.random() * 60;
+            }
+
+            // 更新爱心道具
+            heartTimer++;
+            if (heartTimer >= heartInterval && lives < maxLives) {
+                spawnHeart();
+                heartTimer = 0;
+                heartInterval = 400 + Math.random() * 200; // 随机间隔
             }
 
             for (let i = obstacles.length - 1; i >= 0; i--) {
@@ -284,15 +451,39 @@
                     score += 10;
                     document.getElementById('score').textContent = `得分: ${score}`;
 
-                    // 增加难度
-                    if (score % 50 === 0) {
-                        obstacles.forEach(obs => obs.speed += 0.5);
+                    // 增加难度 - 每100分增加0.2速度，更平缓
+                    if (score % 100 === 0) {
+                        baseSpeed += 0.2;
                     }
                 }
 
                 // 碰撞检测
                 if (checkCollision(dino, obstacles[i])) {
-                    gameOver();
+                    handleCollision(obstacles[i]);
+                }
+            }
+
+            // 更新爱心道具
+            for (let i = hearts.length - 1; i >= 0; i--) {
+                hearts[i].x -= hearts[i].speed;
+
+                // 检测收集爱心
+                if (dino.x < hearts[i].x + hearts[i].width &&
+                    dino.x + dino.width > hearts[i].x &&
+                    dino.y < hearts[i].y + hearts[i].height &&
+                    dino.y + dino.height > hearts[i].y) {
+
+                    hearts.splice(i, 1);
+                    if (lives < maxLives) {
+                        lives++;
+                        updateLivesDisplay();
+                    }
+                    continue;
+                }
+
+                // 移除屏幕外的爱心
+                if (hearts[i].x + hearts[i].width < 0) {
+                    hearts.splice(i, 1);
                 }
             }
         }
@@ -305,13 +496,23 @@
             // 绘制地面
             drawGround();
 
-            // 绘制小恐龙
-            ctx.drawImage(dinoImg, dino.x, dino.y, dino.width, dino.height);
+            // 绘制小恐龙（支持无敌闪烁）
+            drawDino();
 
             // 绘制障碍物
             obstacles.forEach(obstacle => {
                 ctx.drawImage(obstacleImg, obstacle.x, obstacle.y, obstacle.width, obstacle.height);
             });
+
+            // 绘制爱心道具
+            hearts.forEach(heart => {
+                drawHeart(heart);
+            });
+
+            // 绘制碰撞消息
+            if (collisionMessage) {
+                drawDialog(collisionMessage.x, collisionMessage.y, collisionMessage.text);
+            }
         }
 
         // 游戏循环
