@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小恐龙跳跃游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #87CEEB, #E0F6FF);
+            font-family: Arial, sans-serif;
+        }
+
+        #gameContainer {
+            position: relative;
+            text-align: center;
+        }
+
+        canvas {
+            border: 3px solid #333;
+            border-radius: 10px;
+            background: linear-gradient(to bottom, #f0f0f0 0%, #ffffff 100%);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        #score {
+            font-size: 24px;
+            color: #333;
+            margin-top: 15px;
+            font-weight: bold;
+        }
+
+        #instructions {
+            margin-top: 10px;
+            color: #666;
+            font-size: 16px;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 30px 50px;
+            border-radius: 15px;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+            display: none;
+        }
+
+        #gameOver h2 {
+            color: #e74c3c;
+            margin-bottom: 15px;
+        }
+
+        #gameOver p {
+            color: #333;
+            margin-bottom: 20px;
+        }
+
+        button {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background: #2980b9;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div id="score">得分: 0</div>
+        <div id="instructions">↑ 向上方向键跳跃 | ↓ 向下方向键滑铲 | R 重新开始</div>
+        <div id="gameOver">
+            <h2>游戏结束!</h2>
+            <p id="finalScore">最终得分: 0</p>
+            <button onclick="restartGame()">重新开始</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // 加载图片
+        const dinoImg = new Image();
+        dinoImg.src = '2.jpg';
+
+        const obstacleImg = new Image();
+        obstacleImg.src = '1.jpg';
+
+        // 游戏状态
+        let gameRunning = true;
+        let score = 0;
+        let highScore = 0;
+
+        // 小恐龙
+        const dino = {
+            x: 100,
+            y: 280,
+            width: 60,
+            height: 80,
+            originalHeight: 80,
+            slideHeight: 40,
+            velocityY: 0,
+            jumping: false,
+            sliding: false,
+            gravity: 0.8,
+            jumpForce: -15,
+            isSlidingKeyPressed: false
+        };
+
+        // 地面
+        const ground = {
+            y: 360
+        };
+
+        // 障碍物数组
+        let obstacles = [];
+        let obstacleTimer = 0;
+        let obstacleInterval = 100;
+
+        // 跳跃函数
+        function jump() {
+            if (!dino.jumping && !dino.sliding && gameRunning) {
+                dino.velocityY = dino.jumpForce;
+                dino.jumping = true;
+            }
+        }
+
+        // 开始滑铲
+        function startSlide() {
+            if (!dino.jumping && !dino.sliding && gameRunning) {
+                dino.sliding = true;
+                dino.height = dino.slideHeight;
+                // 如果在地面上，调整y位置
+                if (dino.y >= ground.y - dino.originalHeight) {
+                    dino.y = ground.y - dino.height;
+                }
+            }
+        }
+
+        // 结束滑铲
+        function endSlide() {
+            if (dino.sliding) {
+                dino.sliding = false;
+                dino.height = dino.originalHeight;
+                // 调整y位置避免陷入地面
+                if (dino.y > ground.y - dino.height) {
+                    dino.y = ground.y - dino.height;
+                }
+            }
+        }
+
+        // 生成障碍物
+        function spawnObstacle() {
+            // 随机决定障碍物类型：地面或空中（不会同时出现）
+            const type = Math.random();
+
+            if (type < 0.5) {
+                // 地面障碍 - 需要跳跃躲避
+                const obstacle = {
+                    x: canvas.width,
+                    y: ground.y - 50,
+                    width: 40,
+                    height: 50,
+                    speed: 5 + Math.random() * 2,
+                    type: 'ground'
+                };
+                obstacles.push(obstacle);
+            } else {
+                // 空中障碍 - 需要滑铲躲避
+                const obstacle = {
+                    x: canvas.width,
+                    y: ground.y - 130, // 空中位置，需要滑铲躲避
+                    width: 40,
+                    height: 50,
+                    speed: 5 + Math.random() * 2,
+                    type: 'air'
+                };
+                obstacles.push(obstacle);
+            }
+        }
+
+        // 碰撞检测
+        function checkCollision(dino, obstacle) {
+            // 如果是空中障碍且正在滑铲，不碰撞
+            if (obstacle.type === 'air' && dino.sliding) {
+                return false;
+            }
+
+            return dino.x < obstacle.x + obstacle.width &&
+                   dino.x + dino.width > obstacle.x &&
+                   dino.y < obstacle.y + obstacle.y + obstacle.height &&
+                   dino.y + dino.height > obstacle.y;
+        }
+
+        // 游戏结束
+        function gameOver() {
+            gameRunning = false;
+            if (score > highScore) {
+                highScore = score;
+            }
+            document.getElementById('finalScore').textContent = `最终得分: ${score} | 最高分: ${highScore}`;
+            document.getElementById('gameOver').style.display = 'block';
+        }
+
+        // 重新开始
+        function restartGame() {
+            dino.y = 280;
+            dino.height = dino.originalHeight;
+            dino.velocityY = 0;
+            dino.jumping = false;
+            dino.sliding = false;
+            dino.isSlidingKeyPressed = false;
+            obstacles = [];
+            score = 0;
+            obstacleTimer = 0;
+            gameRunning = true;
+            document.getElementById('gameOver').style.display = 'none';
+            document.getElementById('score').textContent = `得分: ${score}`;
+            gameLoop();
+        }
+
+        // 绘制地面
+        function drawGround() {
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(0, ground.y, canvas.width, 5);
+
+            // 草地
+            ctx.fillStyle = '#228B22';
+            ctx.fillRect(0, ground.y - 10, canvas.width, 10);
+        }
+
+        // 更新游戏
+        function update() {
+            // 更新小恐龙
+            dino.velocityY += dino.gravity;
+            dino.y += dino.velocityY;
+
+            if (dino.y >= ground.y - dino.height) {
+                dino.y = ground.y - dino.height;
+                dino.velocityY = 0;
+                dino.jumping = false;
+            }
+
+            // 处理滑铲状态 - 根据按键状态自动调整高度
+            if (dino.sliding && !dino.isSlidingKeyPressed) {
+                // 松开按键，结束滑铲
+                endSlide();
+            }
+
+            // 更新障碍物
+            obstacleTimer++;
+            if (obstacleTimer >= obstacleInterval) {
+                spawnObstacle();
+                obstacleTimer = 0;
+                obstacleInterval = 60 + Math.random() * 60;
+            }
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= obstacles[i].speed;
+
+                // 移除屏幕外的障碍物
+                if (obstacles[i].x + obstacles[i].width < 0) {
+                    obstacles.splice(i, 1);
+                    score += 10;
+                    document.getElementById('score').textContent = `得分: ${score}`;
+
+                    // 增加难度
+                    if (score % 50 === 0) {
+                        obstacles.forEach(obs => obs.speed += 0.5);
+                    }
+                }
+
+                // 碰撞检测
+                if (checkCollision(dino, obstacles[i])) {
+                    gameOver();
+                }
+            }
+        }
+
+        // 绘制游戏
+        function draw() {
+            // 清空画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制地面
+            drawGround();
+
+            // 绘制小恐龙
+            ctx.drawImage(dinoImg, dino.x, dino.y, dino.width, dino.height);
+
+            // 绘制障碍物
+            obstacles.forEach(obstacle => {
+                ctx.drawImage(obstacleImg, obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+            });
+        }
+
+        // 游戏循环
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 键盘按下事件
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowUp') {
+                e.preventDefault();
+                if (!gameRunning) {
+                    restartGame();
+                } else {
+                    jump();
+                }
+            }
+            if (e.code === 'ArrowDown') {
+                e.preventDefault();
+                if (gameRunning) {
+                    dino.isSlidingKeyPressed = true;
+                    startSlide();
+                }
+            }
+            if (e.code === 'KeyR') {
+                restartGame();
+            }
+        });
+
+        // 键盘松开事件
+        document.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowDown') {
+                e.preventDefault();
+                dino.isSlidingKeyPressed = false;
+            }
+        });
+
+        // 触摸事件（移动设备）
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (!gameRunning) {
+                restartGame();
+            } else {
+                // 触摸上半部分跳跃，下半部分滑铲
+                const rect = canvas.getBoundingClientRect();
+                const touchY = e.touches[0].clientY - rect.top;
+                if (touchY < rect.height / 2) {
+                    jump();
+                } else {
+                    slide();
+                }
+            }
+        });
+
+        // 等待图片加载后开始游戏
+        let imagesLoaded = 0;
+        dinoImg.onload = () => {
+            imagesLoaded++;
+            if (imagesLoaded === 2) {
+                gameLoop();
+            }
+        };
+        obstacleImg.onload = () => {
+            imagesLoaded++;
+            if (imagesLoaded === 2) {
+                gameLoop();
+            }
+        };
+    </script>
+</body>
+</html>
